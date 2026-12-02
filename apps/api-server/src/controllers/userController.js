@@ -951,6 +951,7 @@ async function updateUser(req, res, next) {
       );
 
       const syncErrors = [];
+      let currentProjectError = null;
       await Promise.all(
         apiUsers.map(async (apiUser) => {
           if (!existingProjectIds.has(apiUser.projectId)) {
@@ -978,6 +979,7 @@ async function updateUser(req, res, next) {
             await apiUser.authorizeData(data, 'update', req.user).update(data);
           } catch (err) {
             syncErrors.push(err);
+            if (isCurrentProject) currentProjectError = err;
           }
         })
       );
@@ -988,6 +990,8 @@ async function updateUser(req, res, next) {
           syncErrors.map((e) => e.message)
         );
       }
+      // the record the caller asked to change was not saved: say so
+      if (currentProjectError) throw currentProjectError;
     } else {
       let apiUser = await db.User.scope(['includeProject']).findOne({
         where: {
@@ -1003,6 +1007,13 @@ async function updateUser(req, res, next) {
     return next();
   } catch (err) {
     console.log(err);
+    if (err.name === 'SequelizeValidationError')
+      return next(
+        createError(
+          400,
+          (err.errors || []).map((e) => e.message).join(', ') || err.message
+        )
+      );
     if (err.status === 403)
       return next(
         createError(
