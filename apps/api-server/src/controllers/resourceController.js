@@ -35,6 +35,11 @@ const { normalizeContributedUrl } = require('../util/normalize-url');
 const resourceLinks = require('../services/resource-links');
 const resourceLinkRequests = require('../services/resource-link-requests');
 const {
+  notifyFollowersOfNewResource,
+  notifyFollowersOfStatusChange,
+  statusesChanged,
+} = require('../services/follows');
+const {
   snapshotModBreakIds,
   snapshotModBreakDescriptions,
   findNewModBreaks,
@@ -123,6 +128,7 @@ async function sendUpdatedResourceUserEmail(req) {
     db,
     resource: req.results,
     excludeUserId: req.user?.id,
+    notificationType: 'updated resource - user feedback',
   });
   for (const recipient of recipients) {
     await db.Notification.create({
@@ -667,6 +673,11 @@ async function sendCreateNotifications(req, res, next) {
   if (req.isSpamSubmission) return;
 
   if (!req.query.nomail && req.body['publishDate']) {
+    notifyFollowersOfNewResource({
+      projectId: req.project.id,
+      resourceId: req.results.id,
+    });
+
     const tags = await req.results.getTags();
     if (tags && tags.length > 0) {
       // Convert to csv string
@@ -828,6 +839,47 @@ function detectChangedToPublished(req, res, next) {
   const willNowBePublished = req.body['publishDate'];
   req.changedToPublished = wasConcept && willNowBePublished;
   next();
+}
+
+// Only when the request sets statuses; compared after the update to mail the
+// followers of the resource.
+async function snapshotStatuses(req, res, next) {
+  if (!Array.isArray(req.body.statuses)) return next();
+  try {
+    req.previousStatuses = await req.results.getStatuses({
+      attributes: ['id', 'name', 'label'],
+      joinTableAttributes: [],
+    });
+  } catch (err) {
+    console.error('Failed to read statuses before update:', err);
+  }
+  next();
+}
+
+async function notifyFollowersAfterUpdate(req) {
+  if (req.query.nomail) return;
+  const projectId = req.project?.id || Number(req.params.projectId);
+  if (req.changedToPublished) {
+    await notifyFollowersOfNewResource({
+      projectId,
+      resourceId: req.results.id,
+    });
+  }
+  if (req.previousStatuses) {
+    const statuses = await req.results.getStatuses({
+      attributes: ['id', 'name', 'label'],
+      joinTableAttributes: [],
+    });
+    if (statusesChanged(req.previousStatuses, statuses)) {
+      await notifyFollowersOfStatusChange({
+        projectId,
+        resourceId: req.results.id,
+        previousStatuses: req.previousStatuses,
+        statuses,
+        excludeUserIds: [req.user?.id],
+      });
+    }
+  }
 }
 
 function snapshotModBreaks(req, res, next) {
@@ -1039,6 +1091,10 @@ async function sendUpdateNotifications(req, res, next) {
     newModBreaks,
     changedModBreaks,
   });
+
+  notifyFollowersAfterUpdate(req).catch(
+    logNotificationError('Error notifying followers of resource update:')
+  );
 
   next();
 }
@@ -1255,6 +1311,7 @@ module.exports = {
   captureTags,
   detectChangedToPublished,
   snapshotModBreaks,
+  snapshotStatuses,
   updateResource,
   updateResourceTags,
   updateResourceStatuses,

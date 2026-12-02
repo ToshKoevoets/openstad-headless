@@ -132,6 +132,7 @@ router
   .put(ctrl.captureTags)
   .put(ctrl.detectChangedToPublished)
   .put(ctrl.snapshotModBreaks)
+  .put(ctrl.snapshotStatuses)
   .put(rateLimiter(), ctrl.updateResource)
   .put(ctrl.updateResourceTags)
   .put(ctrl.stripStatusesIfCannotMutate)

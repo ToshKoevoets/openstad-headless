@@ -17,6 +17,7 @@ import { sanitizeHtml } from '@openstad-headless/lib/sanitize';
 import { LikeWidgetProps, Likes } from '@openstad-headless/likes/src/likes';
 import { BaseProps, ProjectSettingProps } from '@openstad-headless/types';
 import {
+  Avatar,
   Carousel,
   ClickableImage,
   Icon,
@@ -644,7 +645,8 @@ function ResourceDetail({
                       className="osc-resource-detail-content-item-title">
                       Ingediend door
                     </Heading>
-                    <span className="osc-resource-detail-content-item-text">
+                    <span className="osc-resource-detail-content-item-text osc-avatar-with-name">
+                      <Avatar src={resource.user.avatar} size={32} />
                       {resource.user.displayName}
                     </span>
                   </div>
